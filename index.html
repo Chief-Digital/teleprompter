@@ -1,0 +1,875 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>טלפרומטר</title>
+<style>
+  :root {
+    --bg: #101012;
+    --panel: #1a1a1d;
+    --line: #2c2c31;
+    --text: #f2f2f3;
+    --dim: #9a9aa2;
+    --accent: #ffd23f;
+    --accent-ink: #1a1400;
+    --radius: 10px;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: -apple-system, "Arial Hebrew", "Segoe UI", Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  button, input, textarea, select { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  [hidden] { display: none !important; }
+
+  /* ---------- Editor ---------- */
+  #editor {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 20px 16px calc(20px + env(safe-area-inset-bottom));
+    max-width: 920px;
+    margin: 0 auto;
+  }
+  #editor h1 { margin: 0; font-size: 22px; font-weight: 700; }
+  #editor .hint { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.5; }
+  #script {
+    flex: 1;
+    min-height: 0;
+    resize: none;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 16px;
+    font-size: 18px;
+    line-height: 1.6;
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+  #script:focus { outline: 2px solid var(--accent); outline-offset: 0; }
+  .editor-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .editor-bar .count { color: var(--dim); font-size: 14px; margin-inline-end: auto; }
+  .btn {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 10px 16px;
+    min-height: 44px;
+  }
+  .btn:hover { border-color: #46464d; }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .btn.primary {
+    background: var(--accent);
+    color: var(--accent-ink);
+    border-color: var(--accent);
+    font-weight: 700;
+    padding-inline: 26px;
+  }
+
+  /* ---------- Prompter ---------- */
+  #prompter {
+    position: fixed;
+    inset: 0;
+    background: #000;
+    color: #fff;
+  }
+  #prompter[data-theme="yellow"] { background: #000; color: #ffe14d; }
+  #prompter[data-theme="light"] { background: #fff; color: #111; }
+
+  #stage {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+  #flip { position: absolute; inset: 0; }
+  #content {
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    will-change: transform;
+  }
+  #text {
+    margin: 0 auto;
+    font-weight: 700;
+    line-height: 1.35;
+  }
+  #text p { margin: 0; unicode-bidi: plaintext; text-align: start; }
+  #text.center p { text-align: center; }
+  #text p.gap { min-height: 0.7em; }
+  #text p.cue { font-size: 0.6em; font-weight: 600; color: var(--accent); opacity: 0.9; }
+  #prompter[data-theme="light"] #text p.cue { color: #a15c00; }
+
+  #guide {
+    position: absolute;
+    inset-inline: 0;
+    height: 0;
+    pointer-events: none;
+  }
+  #guide::before, #guide::after {
+    content: "";
+    position: absolute;
+    top: -14px;
+    border: 14px solid transparent;
+  }
+  #guide::before { left: 0;  border-left-color: var(--accent);  border-right-width: 0; }
+  #guide::after  { right: 0; border-right-color: var(--accent); border-left-width: 0; }
+  #guide i {
+    position: absolute;
+    inset-inline: 28px;
+    top: -1px;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0.28;
+  }
+
+  #progress {
+    position: absolute;
+    top: 0; right: 0;
+    height: 4px;
+    width: 0;
+    background: var(--accent);
+    z-index: 5;
+  }
+
+  #countdown {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    font-size: min(40vw, 40vh);
+    font-weight: 800;
+    color: var(--accent);
+    background: rgba(0, 0, 0, 0.55);
+    z-index: 8;
+  }
+
+  #bar {
+    position: absolute;
+    inset-inline: 0;
+    bottom: 0;
+    z-index: 10;
+    padding: 12px 14px calc(12px + env(safe-area-inset-bottom));
+    background: rgba(18, 18, 20, 0.94);
+    border-top: 1px solid var(--line);
+    color: var(--text);
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: 10px 18px;
+    transition: opacity 0.25s;
+    font-size: 15px;
+    direction: rtl;
+  }
+  #prompter.idle #bar { opacity: 0; pointer-events: none; }
+  #prompter.idle { cursor: none; }
+
+  #bar .play {
+    width: 52px; height: 52px;
+    border-radius: 50%;
+    border: 0;
+    background: var(--accent);
+    color: var(--accent-ink);
+    font-size: 22px;
+    display: grid;
+    place-items: center;
+  }
+  #bar .play:focus-visible, #bar .chip:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+  .ctl { display: flex; align-items: center; gap: 8px; }
+  .ctl label { color: var(--dim); white-space: nowrap; }
+  .ctl output { min-width: 3ch; text-align: center; font-variant-numeric: tabular-nums; }
+  .ctl input[type="range"] { width: 120px; accent-color: var(--accent); }
+  .chip {
+    background: #26262a;
+    border: 1px solid #3a3a40;
+    border-radius: 8px;
+    padding: 8px 12px;
+    min-height: 40px;
+  }
+  .chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+  #remain { color: var(--dim); font-variant-numeric: tabular-nums; min-width: 6.5ch; }
+
+  /* ---------- Camera mode ---------- */
+  #cam {
+    position: absolute;
+    inset: 0;
+    width: 100%; height: 100%;
+    object-fit: cover;
+    background: #000;
+    display: none;
+  }
+  #prompter.cam #cam { display: block; }
+  #prompter.cam.front #cam { transform: scaleX(-1); }
+  #prompter.cam[data-theme="dark"], #prompter.cam[data-theme="light"] { color: #fff; background: #000; }
+  #prompter.cam #stage::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.38);
+    pointer-events: none;
+  }
+  #prompter.cam #text p { text-shadow: 0 0 10px #000, 0 2px 4px #000; }
+  #bar .rec {
+    width: 52px; height: 52px;
+    border-radius: 50%;
+    border: 3px solid #fff;
+    background: #e5322d;
+    color: #fff;
+    display: grid;
+    place-items: center;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  #bar .rec.on { border-radius: 14px; animation: pulse 1.2s ease-in-out infinite; }
+  @keyframes pulse { 50% { background: #8f1d1a; } }
+  @media (prefers-reduced-motion: reduce) { #bar .rec.on { animation: none; } }
+  #recTime {
+    position: absolute;
+    top: calc(14px + env(safe-area-inset-top, 0px));
+    inset-inline-start: 16px;
+    z-index: 6;
+    background: rgba(0, 0, 0, 0.6);
+    color: #fff;
+    border-radius: 999px;
+    padding: 6px 12px;
+    font-variant-numeric: tabular-nums;
+    font-size: 15px;
+    direction: ltr;
+  }
+  #recTime::before { content: "● "; color: #ff4d47; }
+  #toast {
+    position: absolute;
+    top: calc(14px + env(safe-area-inset-top, 0px));
+    inset-inline: 16px;
+    margin-inline: auto;
+    width: fit-content;
+    max-width: calc(100% - 32px);
+    z-index: 20;
+    background: #26262a;
+    color: #fff;
+    border: 1px solid #46464d;
+    border-radius: var(--radius);
+    padding: 10px 14px;
+    font-size: 15px;
+    line-height: 1.4;
+    text-align: center;
+  }
+  #result {
+    position: absolute;
+    inset: 0;
+    z-index: 30;
+    background: rgba(0, 0, 0, 0.92);
+    color: #fff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 14px;
+    padding: 16px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom, 0px));
+  }
+  #result video { max-width: 100%; max-height: 68%; background: #000; border-radius: var(--radius); }
+  #result .row { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+
+  @media (max-width: 640px) {
+    .ctl input[type="range"] { width: 90px; }
+    #bar { gap: 8px 12px; font-size: 14px; }
+  }
+</style>
+</head>
+<body>
+
+<!-- ============ Editor ============ -->
+<section id="editor">
+  <h1>טלפרומטר</h1>
+  <p class="hint">הדבק או כתוב את הטקסט. שורה ריקה יוצרת רווח. שורה בתוך [סוגריים מרובעים] היא הערת במאי ומוצגת בצבע אחר.</p>
+  <textarea id="script" spellcheck="false" aria-label="טקסט הקריינות"></textarea>
+  <div class="editor-bar">
+    <span class="count" id="count"></span>
+    <input type="file" id="file" accept=".txt,.md,text/plain" hidden>
+    <button class="btn" id="load" type="button">טען קובץ</button>
+    <button class="btn" id="clear" type="button">נקה</button>
+    <button class="btn primary" id="start" type="button">התחל ▶</button>
+  </div>
+</section>
+
+<!-- ============ Prompter ============ -->
+<section id="prompter" hidden data-theme="dark">
+  <video id="cam" muted playsinline autoplay></video>
+  <div id="progress"></div>
+  <div id="recTime" hidden>0:00</div>
+  <div id="toast" hidden></div>
+  <div id="stage">
+    <div id="flip">
+      <div id="content"><div id="text"></div></div>
+    </div>
+    <div id="guide"><i></i></div>
+  </div>
+  <div id="countdown" hidden></div>
+
+  <div id="result" hidden>
+    <video id="resultVideo" controls playsinline></video>
+    <div class="row">
+      <button class="btn primary" id="saveVid" type="button">שמור / שתף</button>
+      <button class="btn" id="again" type="button">הקלט שוב</button>
+      <button class="btn" id="closeResult" type="button">סגור</button>
+    </div>
+  </div>
+
+  <div id="bar">
+    <button class="rec" id="rec" type="button" aria-label="התחל / עצור הקלטה" hidden>REC</button>
+    <button class="play" id="play" type="button" aria-label="הפעל / עצור">▶</button>
+    <div class="ctl">
+      <label for="speed">מהירות</label>
+      <input type="range" id="speed" min="10" max="400" step="5">
+      <output id="speedOut"></output>
+    </div>
+    <div class="ctl">
+      <label for="size">גודל</label>
+      <input type="range" id="size" min="24" max="160" step="2">
+      <output id="sizeOut"></output>
+    </div>
+    <div class="ctl">
+      <label for="width">רוחב</label>
+      <input type="range" id="width" min="30" max="100" step="2">
+      <output id="widthOut"></output>
+    </div>
+    <button class="chip" id="camBtn" type="button" aria-pressed="false">מצלמה</button>
+    <button class="chip" id="flipCam" type="button" hidden>החלף מצלמה</button>
+    <button class="chip" id="theme" type="button">ערכת צבעים</button>
+    <button class="chip" id="mirror" type="button" aria-pressed="false">מראה</button>
+    <button class="chip" id="center" type="button" aria-pressed="true">מרכוז</button>
+    <button class="chip" id="cd" type="button" aria-pressed="true">ספירה לאחור</button>
+    <button class="chip" id="restart" type="button">מההתחלה</button>
+    <button class="chip" id="full" type="button">מסך מלא</button>
+    <button class="chip" id="back" type="button">עריכה</button>
+    <span id="remain" aria-live="off"></span>
+  </div>
+</section>
+
+<script>
+(() => {
+  "use strict";
+
+  document.documentElement.setAttribute("dir", "rtl");
+  document.documentElement.setAttribute("lang", "he");
+
+  const SAMPLE =
+`[שלום! זה טקסט לדוגמה. מחק אותו והדבק את שלך]
+
+היי, אני מדבר אל המצלמה ועיניי נשארות על העדשה.
+
+הטקסט גולל לבד, במהירות שאתה קובע,
+והשורה שאני קורא נמצאת ליד הקו הצהוב.
+
+[הפסקה קצרה, חיוך]
+
+כדי להתחיל לחץ על רווח.
+לעצירה לחץ שוב.`;
+
+  const $ = (id) => document.getElementById(id);
+  const editor = $("editor"), script = $("script"), count = $("count");
+  const prompter = $("prompter"), stage = $("stage"), flip = $("flip");
+  const content = $("content"), textEl = $("text"), guide = $("guide");
+  const progress = $("progress"), countdown = $("countdown");
+  const playBtn = $("play"), remain = $("remain");
+
+  const GUIDE = 0.38; // reading line, fraction of screen height from top
+
+  // ---------- persistence ----------
+  const KEY = "teleprompter.v1";
+  const defaults = {
+    text: SAMPLE, speed: 60, size: 56, width: 86,
+    theme: "dark", mirror: false, center: true, cd: true
+  };
+  let S = { ...defaults };
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (raw) S = { ...defaults, ...JSON.parse(raw) };
+  } catch (e) { /* storage unavailable: run with defaults */ }
+  let saveT = 0;
+  function save() {
+    clearTimeout(saveT);
+    saveT = setTimeout(() => {
+      try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {}
+    }, 250);
+  }
+
+  // ---------- editor ----------
+  script.value = S.text;
+  function updateCount() {
+    const t = script.value.trim();
+    const words = t ? t.split(/\s+/).length : 0;
+    count.textContent = words + " מילים";
+  }
+  updateCount();
+  script.addEventListener("input", () => {
+    S.text = script.value; updateCount(); save();
+  });
+  $("clear").onclick = () => {
+    script.value = ""; S.text = ""; updateCount(); save(); script.focus();
+  };
+  $("load").onclick = () => $("file").click();
+  $("file").onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    script.value = await f.text();
+    S.text = script.value; updateCount(); save();
+    e.target.value = "";
+  };
+
+  // ---------- prompter state ----------
+  let pos = 0, maxPos = 0, playing = false, raf = 0, last = 0;
+  let idleT = 0, cdTimer = 0, wake = null, inPrompter = false, pendingRec = false;
+
+  function buildText() {
+    textEl.textContent = "";
+    const lines = S.text.replace(/\r/g, "").split("\n");
+    for (const line of lines) {
+      const p = document.createElement("p");
+      const t = line.trim();
+      if (!t) p.className = "gap";
+      else if (/^\[.*\]$/.test(t)) { p.className = "cue"; p.textContent = t; }
+      else p.textContent = line;
+      textEl.appendChild(p);
+    }
+  }
+
+  function applyLayout(keepRatio) {
+    const ratio = maxPos > 0 ? pos / maxPos : 0;
+    const H = stage.clientHeight;
+    textEl.style.fontSize = S.size + "px";
+    textEl.style.width = S.width + "%";
+    textEl.classList.toggle("center", S.center);
+    content.style.paddingTop = Math.round(H * GUIDE) + "px";
+    content.style.paddingBottom = H + "px";
+    guide.style.top = Math.round(H * GUIDE) + "px";
+    flip.style.transform = S.mirror ? "scaleX(-1)" : "none";
+    prompter.dataset.theme = S.theme;
+    maxPos = Math.max(0, textEl.offsetHeight);
+    pos = keepRatio ? ratio * maxPos : Math.min(pos, maxPos);
+    render();
+  }
+
+  function fmt(sec) {
+    sec = Math.max(0, Math.round(sec));
+    return Math.floor(sec / 60) + ":" + String(sec % 60).padStart(2, "0");
+  }
+
+  function render() {
+    content.style.transform = "translate3d(0," + (-pos) + "px,0)";
+    const frac = maxPos > 0 ? pos / maxPos : 0;
+    progress.style.width = (frac * 100) + "%";
+    remain.textContent = "נותרו " + fmt((maxPos - pos) / S.speed);
+  }
+
+  function tick(t) {
+    if (!playing) return;
+    const dt = Math.min(0.1, (t - last) / 1000);
+    last = t;
+    pos += S.speed * dt;
+    if (pos >= maxPos) {
+      pos = maxPos; render(); pause();
+      // Recording: keep rolling a moment after the last line, then stop.
+      if (isRecording()) endStopT = setTimeout(stopRec, 2500);
+      return;
+    }
+    render();
+    raf = requestAnimationFrame(tick);
+  }
+
+  async function lockScreen() {
+    try { if ("wakeLock" in navigator) wake = await navigator.wakeLock.request("screen"); } catch (e) {}
+  }
+  function unlockScreen() {
+    try { if (wake) wake.release(); } catch (e) {}
+    wake = null;
+  }
+
+  function setPlayIcon() { playBtn.textContent = (playing || cdTimer) ? "❚❚" : "▶"; }
+
+  function run() {
+    playing = true;
+    if (pendingRec) { pendingRec = false; startRecorder(); }
+    setPlayIcon();
+    last = performance.now();
+    cancelAnimationFrame(raf);
+    raf = requestAnimationFrame(tick);
+    lockScreen();
+    wakeBar();
+  }
+
+  function play() {
+    if (playing || cdTimer) return;
+    if (pos >= maxPos) pos = 0;
+    if (S.cd && pos <= 0) {
+      let n = 3;
+      countdown.hidden = false;
+      countdown.textContent = n;
+      setPlayIcon();
+      cdTimer = setInterval(() => {
+        n--;
+        if (n <= 0) { cancelCountdown(); run(); }
+        else countdown.textContent = n;
+      }, 1000);
+      cdTimer = cdTimer || 1;
+      setPlayIcon();
+    } else {
+      run();
+    }
+  }
+
+  function cancelCountdown() {
+    if (cdTimer) { clearInterval(cdTimer); cdTimer = 0; }
+    countdown.hidden = true;
+  }
+
+  function pause() {
+    playing = false;
+    pendingRec = false;
+    cancelCountdown();
+    cancelAnimationFrame(raf);
+    unlockScreen();
+    setPlayIcon();
+    wakeBar();
+  }
+
+  function toggle() { (playing || cdTimer) ? pause() : play(); }
+
+  function restart() {
+    const was = playing;
+    pause();
+    pos = 0; render();
+    if (was) play();
+  }
+
+  function seek(delta) {
+    pos = Math.min(maxPos, Math.max(0, pos + delta));
+    render();
+  }
+
+  // ---------- idle / auto-hide bar ----------
+  function wakeBar() {
+    prompter.classList.remove("idle");
+    clearTimeout(idleT);
+    if (playing) idleT = setTimeout(() => prompter.classList.add("idle"), 2500);
+  }
+  prompter.addEventListener("pointermove", wakeBar);
+  prompter.addEventListener("pointerdown", wakeBar);
+
+  // ---------- open / close ----------
+  async function open() {
+    S.text = script.value; save();
+    buildText();
+    editor.hidden = true;
+    prompter.hidden = false;
+    inPrompter = true;
+    pos = 0;
+    applyLayout(false);
+    syncControls();
+    wakeBar();
+    try {
+      if (!document.fullscreenElement && document.documentElement.requestFullscreen)
+        await document.documentElement.requestFullscreen();
+    } catch (e) {}
+    applyLayout(false);
+  }
+
+  function close() {
+    pause();
+    camOff();
+    closeResult();
+    inPrompter = false;
+    prompter.hidden = true;
+    editor.hidden = false;
+    try { if (document.fullscreenElement) document.exitFullscreen(); } catch (e) {}
+    script.focus();
+  }
+
+  $("start").onclick = open;
+  $("back").onclick = close;
+  playBtn.onclick = toggle;
+  $("restart").onclick = restart;
+  $("full").onclick = () => {
+    try {
+      if (document.fullscreenElement) document.exitFullscreen();
+      else document.documentElement.requestFullscreen();
+    } catch (e) {}
+  };
+
+  // ---------- controls ----------
+  const speed = $("speed"), size = $("size"), width = $("width");
+  function syncControls() {
+    speed.value = S.speed; $("speedOut").textContent = S.speed;
+    size.value = S.size;   $("sizeOut").textContent = S.size;
+    width.value = S.width; $("widthOut").textContent = S.width + "%";
+    $("mirror").setAttribute("aria-pressed", S.mirror);
+    $("center").setAttribute("aria-pressed", S.center);
+    $("cd").setAttribute("aria-pressed", S.cd);
+    setPlayIcon();
+  }
+  function setSpeed(v) {
+    S.speed = Math.min(400, Math.max(10, v));
+    speed.value = S.speed; $("speedOut").textContent = S.speed; render(); save();
+  }
+  function setSize(v) {
+    S.size = Math.min(160, Math.max(24, v));
+    size.value = S.size; $("sizeOut").textContent = S.size;
+    applyLayout(true); save();
+  }
+  speed.oninput = () => setSpeed(+speed.value);
+  size.oninput = () => setSize(+size.value);
+  width.oninput = () => {
+    S.width = +width.value; $("widthOut").textContent = S.width + "%";
+    applyLayout(true); save();
+  };
+  const themes = ["dark", "yellow", "light"];
+  $("theme").onclick = () => {
+    S.theme = themes[(themes.indexOf(S.theme) + 1) % themes.length];
+    applyLayout(true); save();
+  };
+  $("mirror").onclick = () => { S.mirror = !S.mirror; syncControls(); applyLayout(true); save(); };
+  $("center").onclick = () => { S.center = !S.center; syncControls(); applyLayout(true); save(); };
+  $("cd").onclick = () => { S.cd = !S.cd; syncControls(); save(); };
+
+  // ---------- manual scroll: wheel, drag, tap ----------
+  stage.addEventListener("wheel", (e) => {
+    e.preventDefault();
+    seek(e.deltaY);
+    wakeBar();
+  }, { passive: false });
+
+  let drag = null;
+  stage.addEventListener("pointerdown", (e) => {
+    drag = { y: e.clientY, moved: 0 };
+    stage.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const dy = drag.y - e.clientY;
+    drag.y = e.clientY;
+    drag.moved += Math.abs(dy);
+    if (drag.moved > 8) seek(dy);
+  });
+  stage.addEventListener("pointerup", () => {
+    if (drag && drag.moved <= 8) toggle();
+    drag = null;
+  });
+  stage.addEventListener("pointercancel", () => { drag = null; });
+
+  // ---------- camera + recording ----------
+  const cam = $("cam"), camBtn = $("camBtn"), flipCam = $("flipCam"), recBtn = $("rec");
+  const recTime = $("recTime"), toastEl = $("toast"), result = $("result"), resultVideo = $("resultVideo");
+  let stream = null, rec = null, chunks = [], facing = "user", recMime = "";
+  let recTick = 0, recStart = 0, discard = false, endStopT = 0, toastT = 0, resultUrl = "", resultBlob = null;
+
+  function toast(msg, ms) {
+    toastEl.textContent = msg;
+    toastEl.hidden = false;
+    clearTimeout(toastT);
+    toastT = setTimeout(() => { toastEl.hidden = true; }, ms || 5000);
+  }
+
+  // Hide the camera button where the page is not allowed to use a camera at all.
+  try {
+    const pp = document.permissionsPolicy || document.featurePolicy;
+    if (pp && pp.allowsFeature && !pp.allowsFeature("camera")) camBtn.hidden = true;
+  } catch (e) {}
+  if (typeof MediaRecorder === "undefined") recBtn.dataset.unsupported = "1";
+
+  function pickMime() {
+    if (typeof MediaRecorder === "undefined") return "";
+    const list = ["video/mp4;codecs=avc1", "video/mp4", "video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"];
+    return list.find((t) => MediaRecorder.isTypeSupported(t)) || "";
+  }
+
+  const isRecording = () => !!rec && rec.state === "recording";
+
+  async function camOn() {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      toast("המצלמה עובדת רק כשהדף נפתח בכתובת https.");
+      return false;
+    }
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({
+        video: { facingMode: facing, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: true
+      });
+    } catch (e) {
+      stream = null;
+      toast(e && e.name === "NotAllowedError"
+        ? "אין הרשאה למצלמה או למיקרופון. אפשר לאשר בהגדרות הדפדפן, ואם הדף פתוח בתוך אפליקציה, לפתוח אותו בדפדפן."
+        : "לא הצלחתי להפעיל את המצלמה.");
+      return false;
+    }
+    cam.srcObject = stream;
+    try { await cam.play(); } catch (e) {}
+    prompter.classList.add("cam");
+    prompter.classList.toggle("front", facing === "user");
+    camBtn.setAttribute("aria-pressed", "true");
+    flipCam.hidden = false;
+    recBtn.hidden = recBtn.dataset.unsupported === "1";
+    return true;
+  }
+
+  function camOff() {
+    if (isRecording()) { discard = true; rec.stop(); }
+    stopRecUi();
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+    cam.srcObject = null;
+    prompter.classList.remove("cam", "front");
+    camBtn.setAttribute("aria-pressed", "false");
+    flipCam.hidden = true;
+    recBtn.hidden = true;
+  }
+
+  function stopRecUi() {
+    clearInterval(recTick);
+    clearTimeout(endStopT);
+    recTime.hidden = true;
+    recBtn.classList.remove("on");
+    recBtn.textContent = "REC";
+  }
+
+  function startRecorder() {
+    if (!stream || isRecording()) return;
+    recMime = pickMime();
+    chunks = [];
+    try {
+      rec = new MediaRecorder(stream, recMime ? { mimeType: recMime, videoBitsPerSecond: 6000000 } : undefined);
+    } catch (e) {
+      toast("הדפדפן לא תומך בהקלטה.");
+      return;
+    }
+    rec.ondataavailable = (ev) => { if (ev.data && ev.data.size) chunks.push(ev.data); };
+    rec.onstop = () => {
+      stopRecUi();
+      if (discard) { discard = false; return; }
+      showResult(new Blob(chunks, { type: rec.mimeType || recMime || "video/webm" }));
+    };
+    rec.start(1000);
+    recStart = Date.now();
+    recTime.hidden = false;
+    recTime.textContent = "0:00";
+    recBtn.classList.add("on");
+    recBtn.textContent = "■";
+    recTick = setInterval(() => { recTime.textContent = fmt((Date.now() - recStart) / 1000); }, 500);
+  }
+
+  function stopRec() {
+    if (isRecording()) rec.stop();
+    pause();
+  }
+
+  function showResult(blob) {
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultBlob = blob;
+    resultUrl = URL.createObjectURL(blob);
+    resultVideo.src = resultUrl;
+    result.hidden = false;
+    prompter.classList.remove("idle");
+  }
+
+  function closeResult() {
+    result.hidden = true;
+    resultVideo.pause();
+    resultVideo.removeAttribute("src");
+    resultVideo.load();
+    if (resultUrl) URL.revokeObjectURL(resultUrl);
+    resultUrl = ""; resultBlob = null;
+  }
+
+  async function saveResult() {
+    if (!resultBlob) return;
+    const ext = /mp4/.test(resultBlob.type) ? "mp4" : "webm";
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, "0");
+    const name = "teleprompter-" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+                 "-" + pad(d.getHours()) + pad(d.getMinutes()) + "." + ext;
+    const file = new File([resultBlob], name, { type: resultBlob.type });
+    try {
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ files: [file] });
+        return;
+      }
+    } catch (e) {
+      if (e && e.name === "AbortError") return;
+    }
+    const a = document.createElement("a");
+    a.href = resultUrl;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  camBtn.onclick = async () => {
+    if (stream) camOff(); else await camOn();
+    applyLayout(true);
+  };
+  flipCam.onclick = async () => {
+    if (isRecording()) { toast("אפשר להחליף מצלמה רק לפני הקלטה."); return; }
+    facing = facing === "user" ? "environment" : "user";
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    stream = null;
+    const ok = await camOn();
+    if (!ok) camOff();
+  };
+  recBtn.onclick = () => {
+    if (isRecording()) { stopRec(); return; }
+    pause();
+    pos = 0; render();
+    pendingRec = true;
+    play();
+  };
+  $("saveVid").onclick = saveResult;
+  $("closeResult").onclick = closeResult;
+  $("again").onclick = () => { closeResult(); recBtn.click(); };
+
+  // ---------- keyboard ----------
+  document.addEventListener("keydown", (e) => {
+    if (!inPrompter) return;
+    if (e.target.tagName === "INPUT" && e.target.type === "range" &&
+        ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+      // let sliders handle their own arrows
+      wakeBar(); return;
+    }
+    const k = e.key;
+    let handled = true;
+    if (k === " ") { if (e.target.tagName === "BUTTON") return; toggle(); }
+    else if (k === "ArrowUp") setSpeed(S.speed + 5);
+    else if (k === "ArrowDown") setSpeed(S.speed - 5);
+    else if (k === "ArrowRight" || k === "ArrowLeft") seek((k === "ArrowRight" ? -1 : 1) * 60);
+    else if (k === "PageDown") seek(stage.clientHeight * 0.8);
+    else if (k === "PageUp") seek(-stage.clientHeight * 0.8);
+    else if (k === "+" || k === "=") setSize(S.size + 4);
+    else if (k === "-" || k === "_") setSize(S.size - 4);
+    else if (k === "m" || k === "M" || k === "צ") $("mirror").click();
+    else if (k === "r" || k === "R" || k === "ר" || k === "Home") restart();
+    else if (k === "f" || k === "F" || k === "כ") $("full").click();
+    else if (k === "Escape") close();
+    else handled = false;
+    if (handled) { e.preventDefault(); wakeBar(); }
+  });
+
+  window.addEventListener("resize", () => { if (inPrompter) applyLayout(true); });
+  document.addEventListener("visibilitychange", () => { if (!document.hidden && playing) lockScreen(); });
+  document.addEventListener("fullscreenchange", () => { if (inPrompter) applyLayout(true); });
+
+  // Exposed for testing in the console.
+  window.__tp = { get pos() { return pos; }, get maxPos() { return maxPos; }, get playing() { return playing; } };
+})();
+</script>
+</body>
+</html>
